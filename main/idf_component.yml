@@ -1,0 +1,21 @@
+## RFID Erisim Sistemi - Harici Bilesen Bagimliliklar
+## idf.py add-dependency komutu ile veya bu dosya ile yuklenir.
+
+dependencies:
+  idf: ">=5.0.0"
+
+  ## SSD1306 OLED surucu (I2C/SPI)
+  ## GitHub: https://github.com/nopnop2002/esp-idf-ssd1306
+  nopnop2002/ssd1306:
+    path: components/ssd1306/
+    git: https://github.com/nopnop2002/esp-idf-ssd1306.git
+    # Alternatif: u8g2 kutuphane kullanilabilir
+    # Kullanim: idf.py add-dependency "nopnop2002/ssd1306"
+
+  ## cJSON - JSON isleme (ESP-IDF icinde dahili, ayrica eklemeye gerek yok)
+  ## idf/json zaten mevcut; CMakeLists.txt'e "json" olarak eklenmeli.
+
+  ## Eger MFRC522 icin hazir surucu kullanilacaksa:
+  ## (Bu projede SPI protokolu kendi implementasyonumuzla yapildi)
+  # mkfischer/mfrc522:
+  #   version: "^1.0.0"
