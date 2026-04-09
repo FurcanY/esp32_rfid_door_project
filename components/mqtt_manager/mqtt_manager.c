@@ -181,17 +181,19 @@ static void mqtt_manager_task(void *pvParameters) {
       .broker =
           {
               .address.uri = CONFIG_MQTT_BROKER_URI,
-              .verification =
-                  {
-                      .crt_bundle_attach = esp_crt_bundle_attach,
-                      .skip_cert_common_name_check = false,
-                  },
+              // No SSL for local broker
+              // .verification =
+              //     {
+              //         .crt_bundle_attach = esp_crt_bundle_attach,
+              //         .skip_cert_common_name_check = false,
+              //     },
           },
       .credentials =
           {
               .client_id = CONFIG_MQTT_CLIENT_ID,
-              .username = CONFIG_MQTT_USERNAME,
-              .authentication.password = CONFIG_MQTT_PASSWORD,
+              // No username/password for local anonymous connection
+              // .username = CONFIG_MQTT_USERNAME,
+              // .authentication.password = CONFIG_MQTT_PASSWORD,
           },
       .network =
           {

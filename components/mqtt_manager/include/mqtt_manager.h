@@ -26,7 +26,7 @@
 // Yapılandırma (Kconfig ile override edilebilir)
 // ---------------------------------------------------------------------------
 #ifndef CONFIG_MQTT_BROKER_URI
-    #define CONFIG_MQTT_BROKER_URI  "mqtts://broker.example.com:8883"
+    #define CONFIG_MQTT_BROKER_URI  "mqtt://localhost:1883"
 #endif
 
 #ifndef CONFIG_MQTT_CLIENT_ID

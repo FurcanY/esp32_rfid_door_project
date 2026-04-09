@@ -45,7 +45,7 @@ services:
   # --- Python Backend ---
   rfid_backend:
     build: 
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
     container_name: esp32_rfid_backend
     restart: unless-stopped

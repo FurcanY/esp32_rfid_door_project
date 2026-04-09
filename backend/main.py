@@ -6,10 +6,10 @@ import paho.mqtt.client as mqtt
 from datetime import datetime
 
 # MQTT Config (Can be overridden by env vars)
-MQTT_BROKER = os.getenv("MQTT_BROKER", "mqtt.furkanio.xyz")
-MQTT_PORT = int(os.getenv("MQTT_PORT", 443))
-MQTT_USER = os.getenv("MQTT_USER", "furkan_test")
-MQTT_PASS = os.getenv("MQTT_PASS", "12345678")
+MQTT_BROKER = os.getenv("MQTT_BROKER", "localhost")
+MQTT_PORT = int(os.getenv("MQTT_PORT", 1883))
+MQTT_USER = os.getenv("MQTT_USER", "")
+MQTT_PASS = os.getenv("MQTT_PASS", "")
 MQTT_TOPIC_REQ = "rfid/access/request"
 MQTT_TOPIC_RES = "rfid/access/response"
 
@@ -140,13 +140,14 @@ def on_message(client, userdata, msg):
 def main():
     init_db()
     
-    # Use WebSockets for Port 443 wss:// connection
-    client = mqtt.Client(transport="websockets")
+    # Use standard MQTT connection for local broker
+    client = mqtt.Client()
     
-    # Set TLS (Required for port 443 / WSS)
-    client.tls_set()
+    # No TLS for local connection
+    # client.tls_set()
     
-    client.username_pw_set(MQTT_USER, MQTT_PASS)
+    if MQTT_USER and MQTT_PASS:
+        client.username_pw_set(MQTT_USER, MQTT_PASS)
     client.on_connect = on_connect
     client.on_message = on_message
     
