@@ -7,59 +7,56 @@
 
 /**
  * @file mqtt_manager.h
- * @brief MQTT bağlantı yönetimi, publish ve subscribe işlemleri
+ * @brief MQTT bağlantı, publish ve subscribe yönetimi
  *
- * Mimari:
- *  - mqtt_manager_start_task() : SYSTEM_READY_BIT'i bekler, ardından MQTT'yi başlatır.
- *  - mqtt_event_handler        : MQTT olaylarını yakalar, bitleri günceller.
- *  - mqtt_manager_publish()    : JSON veriyi broker'a gönderir.
- *  - mqtt_manager_get_response(): Subscribe edilen topic'ten son yanıtı okur.
+ * Topic Mimarisi:
  *
- * Mesaj formatı (publish):
- *   { "device_id": "esp32_1", "card_id": "XXXX", "timestamp": 1234567890, "type": "entry" }
+ *  [Handshake]
+ *   Publish  → rfid/config/request
+ *   Subscribe← rfid/config/response/{MAC}
  *
- * Yanıt formatı (subscribe):
- *   { "card_id": "XXXX", "access": "granted" | "denied" }
+ *  [Erişim Kontrolü]
+ *   Publish  → rfid/access/request
+ *   Subscribe← rfid/{door_id}/access/response
+ *
+ * Dinamik topic'ler (door_id) handshake sonrası config_manager'dan alınır.
+ * mqtt_manager, config_manager'a bağımlı değildir; door_id dışarıdan verilir.
  */
 
 // ---------------------------------------------------------------------------
 // Yapılandırma (Kconfig ile override edilebilir)
 // ---------------------------------------------------------------------------
 #ifndef CONFIG_MQTT_BROKER_URI
-    #define CONFIG_MQTT_BROKER_URI  "mqtts://broker.example.com:8883"
+    #define CONFIG_MQTT_BROKER_URI   "wss://mqtt.furkanio.xyz:443"
 #endif
-
 #ifndef CONFIG_MQTT_CLIENT_ID
-    #define CONFIG_MQTT_CLIENT_ID   "esp32_rfid_1"
+    #define CONFIG_MQTT_CLIENT_ID    "esp32_rfid"
 #endif
-
+#ifndef CONFIG_MQTT_USERNAME
+    #define CONFIG_MQTT_USERNAME     "admin"
+#endif
+#ifndef CONFIG_MQTT_PASSWORD
+    #define CONFIG_MQTT_PASSWORD     "12345678"
+#endif
 #ifndef CONFIG_MQTT_DEVICE_ID
-    #define CONFIG_MQTT_DEVICE_ID   "esp32_1"
+    #define CONFIG_MQTT_DEVICE_ID    "esp32_1"
 #endif
 
-/** Publish topic: erişim istekleri */
-#define MQTT_TOPIC_ACCESS_REQUEST   "rfid/access/request"
+// Sabit topic'ler
+#define MQTT_TOPIC_CONFIG_REQUEST    "rfid/config/request"
+#define MQTT_TOPIC_ACCESS_REQUEST    "rfid/access/request"
 
-/** Subscribe topic: erişim yanıtları */
-#define MQTT_TOPIC_ACCESS_RESPONSE  "rfid/access/response"
-
-/** Keepalive süresi (saniye) */
-#define MQTT_KEEPALIVE_SEC          60
-
-/** Bağlantı timeout (ms) */
-#define MQTT_CONNECT_TIMEOUT_MS     10000
+#define MQTT_KEEPALIVE_SEC           60
+#define MQTT_CONNECT_TIMEOUT_MS      10000
 
 // ---------------------------------------------------------------------------
-// Veri tipleri
+// Veri Tipleri
 // ---------------------------------------------------------------------------
 
-/**
- * @brief MQTT üzerinden alınan erişim yanıtını temsil eder.
- */
 typedef struct {
-    char card_id[16];       ///< Kart kimliği
-    bool access_granted;    ///< true = onaylı, false = reddedildi
-    bool valid;             ///< true = geçerli yanıt var, false = henüz yanıt yok
+    char card_id[16];
+    bool access_granted;
+    bool valid;
 } mqtt_access_response_t;
 
 // ---------------------------------------------------------------------------
@@ -68,32 +65,62 @@ typedef struct {
 
 /**
  * @brief MQTT Manager task'ını başlatır.
- *        Wi-Fi bağlantısından sonra çağrılmalıdır.
+ *        Wi-Fi hazır olmadan kendi içinde bekler.
  */
 void mqtt_manager_start_task(void);
 
 /**
- * @brief RFID kart bilgisini JSON formatında MQTT broker'a gönderir.
+ * @brief Handshake tamamlandıktan sonra, kapıya özel response topic'ini
+ *        subscribe eder. config_manager handshake'i bitince çağırmalıdır.
  *
- * @param card_id    Kart UID string'i (ör. "A1B2C3D4")
- * @param timestamp  Unix epoch saniyesi
- * @return true      → Publish başarılı
- *         false     → MQTT bağlı değil veya hata
+ * @param door_id   Backend'den alınan kapı ID'si (ör. "door_lab_1")
  */
-bool mqtt_manager_publish_access_request(const char *card_id, time_t timestamp, int direction);
+void mqtt_manager_subscribe_door_response(const char *door_id);
 
 /**
- * @brief Subscribe edilen topic'ten son yanıtı okur ve sıfırlar.
+ * @brief Erişim isteğini MQTT'ye gönderir.
  *
- * @param out  Yanıt verisi buraya yazılır
+ * JSON payload: { "device_id", "card_id", "door_id", "timestamp", "direction" }
+ *
+ * door_id ve direction config_manager'dan otomatik alınır.
+ *
+ * @param card_id    Kart UID string'i
+ * @param timestamp  Unix epoch saniyesi
+ * @return true  → Publish başarılı
+ *         false → MQTT bağlı değil veya hata
+ */
+bool mqtt_manager_publish_access_request(const char *card_id,
+                                         time_t      timestamp);
+
+/**
+ * @brief Herhangi bir topic'e ham veri gönderir (config_manager handshake için).
+ *
+ * @param topic    Topic string
+ * @param payload  Gönderilecek içerik
+ * @param qos      QoS seviyesi (0/1)
+ * @return true → Başarılı
+ */
+bool mqtt_manager_publish_raw(const char *topic,
+                              const char *payload,
+                              int         qos);
+
+/**
+ * @brief Subscribe edilen topic'ten son erişim yanıtını alır ve sıfırlar.
+ *
+ * @param out  Yanıt buraya yazılır
  * @return true  → Okunmamış geçerli yanıt var
- *         false → Yanıt yok veya zaten okundu
+ *         false → Yanıt yok
  */
 bool mqtt_manager_get_response(mqtt_access_response_t *out);
 
 /**
- * @brief Mevcut son yanıtı temizler.
+ * @brief Bekleyen yanıtı temizler (yeni kart işlemi öncesinde çağrılır).
  */
 void mqtt_manager_clear_response(void);
+
+/**
+ * @brief MQTT bağlantı durumunu döner.
+ */
+bool mqtt_manager_is_connected(void);
 
 #endif // MQTT_MANAGER_H
