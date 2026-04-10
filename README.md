@@ -127,34 +127,7 @@ idf.py -p /dev/ttyUSB0 flash monitor
 
 ## MQTT Mesaj Formatı
 
-### Publish (ESP32 → Broker)
-**Topic:** `rfid/access/request`
-```json
-{
-  "device_id": "esp32_1",
-  "card_id": "A1B2C3D4",
-  "timestamp": 1710000000,
-  "type": "entry"
-}
-```
-
-### Subscribe (Broker → ESP32)
-**Topic:** `rfid/access/response`
-```json
-{
-  "card_id": "A1B2C3D4",
-  "access": "granted"
-}
-```
-veya
-```json
-{
-  "card_id": "A1B2C3D4",
-  "access": "denied"
-}
-```
-
----
+ docs klasörü içerisinden bakabilirsiniz.
 
 
 
