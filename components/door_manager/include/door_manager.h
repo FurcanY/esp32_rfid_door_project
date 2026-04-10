@@ -43,7 +43,7 @@
 // ---------------------------------------------------------------------------
 
 /** MQTT yanıtı için bekleme süresi (ms) */
-#define DOOR_MQTT_RESPONSE_TIMEOUT_MS    3000
+#define DOOR_MQTT_RESPONSE_TIMEOUT_MS    1500
 
 /** Maksimum MQTT yeniden deneme sayısı */
 #define DOOR_MQTT_MAX_RETRY              4
