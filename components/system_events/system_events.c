@@ -3,50 +3,18 @@
 
 static const char *TAG = "SYSTEM_EVENTS";
 
-// Gerçek bellek tahsisi burada yapılır; diğer dosyalar extern ile erişir.
 EventGroupHandle_t system_event_group = NULL;
-uint8_t retry_count = 0;
 
 void system_events_init(void)
 {
-    if (system_event_group != NULL) {
-        ESP_LOGW(TAG, "Olay grubu zaten oluşturulmuş, tekrar oluşturulmadı.");
-        return;
-    }
+    if (system_event_group != NULL) return;
 
     system_event_group = xEventGroupCreate();
-
     if (system_event_group == NULL) {
-        // Bu noktada heap tükenmiş demektir; sistemin devam etmesi anlamsız.
-        ESP_LOGE(TAG, "KRITIK: Merkezi Olay Grubu oluşturulamadı! Heap yetersiz.");
+        ESP_LOGE(TAG, "KRITIK: EventGroup oluşturulamadı! Heap yetersiz.");
         esp_restart();
     }
-
-    ESP_LOGI(TAG, "Merkezi Olay Grubu başarıyla oluşturuldu.");
-}
-
-void system_events_update_ready_bit(void)
-{
-    if (system_event_group == NULL) return;
-
-    EventBits_t bits = xEventGroupGetBits(system_event_group);
-
-    if ((bits & SYSTEM_READY_MASK) == SYSTEM_READY_MASK) {
-        xEventGroupSetBits(system_event_group, SYSTEM_READY_BIT);
-        ESP_LOGI(TAG, "SYSTEM_READY: Tüm servisler hazır.");
-    } 
-    else if (retry_count == MAX_SYSTEM_BIT_RETRY){
-        // sistem resetlenir.
-        esp_restart();
-    }
-    else {
-        xEventGroupClearBits(system_event_group, SYSTEM_READY_BIT);
-        ESP_LOGW(TAG, "SYSTEM_READY temizlendi. Eksik bitler: WIFI=%d MQTT=%d TIME=%d",
-                 !(bits & WIFI_CONNECTED_BIT),
-                 !(bits & MQTT_CONNECTED_BIT),
-                 !(bits & TIME_SYNCED_BIT));
-        retry_count++;
-    }
+    ESP_LOGI(TAG, "Merkezi EventGroup oluşturuldu.");
 }
 
 void system_events_set(EventBits_t bits)
@@ -67,6 +35,19 @@ EventBits_t system_events_get(void)
 {
     if (!system_event_group) return 0;
     return xEventGroupGetBits(system_event_group);
+}
+
+void system_events_update_ready_bit(void)
+{
+    if (!system_event_group) return;
+
+    EventBits_t bits = xEventGroupGetBits(system_event_group);
+
+    if ((bits & SYSTEM_READY_MASK) == SYSTEM_READY_MASK) {
+        xEventGroupSetBits(system_event_group, SYSTEM_READY_BIT);
+    } else {
+        xEventGroupClearBits(system_event_group, SYSTEM_READY_BIT);
+    }
 }
 
 EventBits_t system_events_wait(EventBits_t bits_to_wait_for, bool clear_on_exit, bool wait_for_all, TickType_t ticks_to_wait)
