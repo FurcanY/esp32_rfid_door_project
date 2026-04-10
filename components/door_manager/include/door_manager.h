@@ -46,7 +46,7 @@
 #define DOOR_MQTT_RESPONSE_TIMEOUT_MS    3000
 
 /** Maksimum MQTT yeniden deneme sayısı */
-#define DOOR_MQTT_MAX_RETRY              2
+#define DOOR_MQTT_MAX_RETRY              4
 
 /** Kapı açık kalma süresi (ms) */
 #define DOOR_OPEN_DURATION_MS            2000
