@@ -7,10 +7,10 @@ idf_component_register(
         log
         esp_timer
         system_events
-        system_monitor
         mqtt_manager
         time_manager
         rfid_manager
-    PRIV_REQUIRES
+        config_manager
         ui_manager
+        system_monitor
 )

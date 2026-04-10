@@ -11,4 +11,6 @@ idf_component_register(
         time_manager
         esp_wifi
         esp_timer
+        config_manager
 )
+
