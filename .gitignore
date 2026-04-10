@@ -81,3 +81,5 @@ Desktop.ini
 # backend data files
 backend/mosquitto
 backend/data/rfid.sqlite
+
+.env
