@@ -10,6 +10,7 @@
 #include "config_manager.h"
 #include "door_manager.h"
 #include "mqtt_manager.h"
+#include "ota_manager.h"
 #include "rfid_manager.h"
 #include "system_events.h"
 #include "system_monitor.h"
@@ -51,12 +52,14 @@ static void init_watchdog(void)
 #endif
 }
 
+#if CONFIG_DEBUG_MODE
 static void log_heap_info(void)
 {
     ESP_LOGI(TAG, "Heap free=%lu, min_free=%lu byte",
              (unsigned long)heap_caps_get_free_size(MALLOC_CAP_8BIT),
              (unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
 }
+#endif /* CONFIG_DEBUG_MODE */
 
 // ---------------------------------------------------------------------------
 // Ana Uygulama
@@ -65,24 +68,28 @@ static void log_heap_info(void)
 /**
  * Başlatma sırası (sıra kritik):
  *
- *  1. NVS              → Tüm bileşenler NVS'e bağımlıdır
- *  2. Watchdog         → Erken koruma
- *  3. system_events    → EventGroup herkesten önce var olmalı
- *  4. wifi_manager     → Ağ bağlantısı
- *  5. time_manager     → NTP (Wi-Fi'a bağımlı, task içinde bekler)
- *  6. mqtt_manager     → MQTT istemci (Wi-Fi'a bağımlı, task içinde bekler)
- *  7. config_manager   → Handshake (MQTT'ye bağımlı, task içinde bekler)
- *                         → Tamamlanınca CONFIG_READY_BIT set eder
- *                         → mqtt_manager_subscribe_door_response() çağrılır
- *  8. ui_manager       → OLED ekran (bağımsız)
- *  9. rfid_manager     → Kart okuma
- * 10. door_manager     → State machine
- * 11. system_monitor   → Task sağlık izleme
+ *  1.  NVS              → Tüm bileşenler NVS'e bağımlıdır
+ *  2.  Watchdog         → Erken koruma
+ *  3.  system_events    → EventGroup herkesten önce var olmalı
+ *  4.  wifi_manager     → Ağ bağlantısı
+ *  5.  OTA              → WiFi bağlandıktan sonra GitHub versiyon kontrolü
+ *                          Güncelleme varsa → indir/yükle → restart
+ *                          Güncel ise       → OTA_READY_BIT set, devam et
+ *  6.  time_manager     → NTP (Wi-Fi'a bağımlı, task içinde bekler)
+ *  7.  mqtt_manager     → MQTT istemci (Wi-Fi'a bağımlı, task içinde bekler)
+ *  8.  config_manager   → Handshake (MQTT'ye bağımlı, task içinde bekler)
+ *                          → Tamamlanınca CONFIG_READY_BIT set eder
+ *                          → mqtt_manager_subscribe_door_response() çağrılır
+ *  9.  ui_manager       → OLED ekran (CONFIG_ENABLE_OLED ile koşullu)
+ * 10.  rfid_manager     → Kart okuma
+ * 11.  door_manager     → State machine
+ * 12.  system_monitor   → Task sağlık izleme
  */
 void app_main(void)
 {
     ESP_LOGI(TAG, "=========================================");
     ESP_LOGI(TAG, "  RFID Merkezi Erisim Sistemi");
+    ESP_LOGI(TAG, "  Firmware: %s", SOFTWARE_VERSION);
     ESP_LOGI(TAG, "=========================================");
 
     // 1. NVS
@@ -95,30 +102,42 @@ void app_main(void)
     system_events_init();
     ESP_LOGI(TAG, "[1] EventGroup hazır.");
 
-    // 4. Wi-Fi
+    // 4. Wi-Fi — başlat ve bağlanmasını bekle
     wifi_manager_init();
     wifi_manager_start_task();
-    ESP_LOGI(TAG, "[2] Wi-Fi Manager başlatıldı.");
+    ESP_LOGI(TAG, "[2] Wi-Fi Manager başlatıldı. Bağlantı bekleniyor...");
 
-    // 5. NTP
+    // 5. OTA — WiFi bağlantısı kurulduktan hemen sonra versiyon kontrolü yap
+    //    Güncelleme varsa: indir → yükle → esp_restart() (buradan devam edilmez)
+    //    Güncel ise: OTA_READY_BIT set edilir, aşağıdaki servisler başlatılır
+    xEventGroupWaitBits(system_event_group, WIFI_CONNECTED_BIT,
+                        pdFALSE, pdTRUE, portMAX_DELAY);
+    ESP_LOGI(TAG, "[3] Wi-Fi bağlantısı sağlandı. OTA kontrolü başlatılıyor...");
+    ota_update_check();
+
+    // 6. NTP
     time_manager_start_task();
-    ESP_LOGI(TAG, "[3] Time Manager başlatıldı.");
+    ESP_LOGI(TAG, "[4] Time Manager başlatıldı.");
 
-    // 6. MQTT
+    // 7. MQTT
     mqtt_manager_start_task();
-    ESP_LOGI(TAG, "[4] MQTT Manager başlatıldı.");
+    ESP_LOGI(TAG, "[5] MQTT Manager başlatıldı.");
 
-    // 7. Config (Handshake)
+    // 8. Config (Handshake)
     //    Handshake tamamlanınca door_id'yi mqtt_manager'a bildirir.
     //    Bu işlem config_task içinde asenkron yapılır.
     config_manager_start_task();
-    ESP_LOGI(TAG, "[5] Config Manager (Handshake) başlatıldı.");
+    ESP_LOGI(TAG, "[6] Config Manager (Handshake) başlatıldı.");
 
-    // 8. UI
+    // 9. UI — CONFIG_ENABLE_OLED flag'i ile koşullu
+#if CONFIG_ENABLE_OLED
     ui_manager_start_task();
-    ESP_LOGI(TAG, "[6] UI Manager başlatıldı.");
+    ESP_LOGI(TAG, "[7] UI Manager başlatıldı (OLED aktif).");
+#else
+    ESP_LOGW(TAG, "[7] UI Manager atlandı (CONFIG_ENABLE_OLED=n).");
+#endif
 
-    // 9-10. RFID Queue + RFID + Door Manager
+    // 10-11. RFID Queue + RFID + Door Manager
     QueueHandle_t rfid_queue = xQueueCreate(RFID_QUEUE_SIZE,
                                             sizeof(rfid_card_event_t));
     if (!rfid_queue) {
@@ -127,14 +146,14 @@ void app_main(void)
     }
 
     rfid_manager_start_task(rfid_queue);
-    ESP_LOGI(TAG, "[7] RFID Manager başlatıldı.");
+    ESP_LOGI(TAG, "[8] RFID Manager başlatıldı.");
 
     door_manager_start_task(rfid_queue);
-    ESP_LOGI(TAG, "[8] Door Manager başlatıldı.");
+    ESP_LOGI(TAG, "[9] Door Manager başlatıldı.");
 
-    // 11. System Monitor
+    // 12. System Monitor
     system_monitor_start_task();
-    ESP_LOGI(TAG, "[9] System Monitor başlatıldı.");
+    ESP_LOGI(TAG, "[10] System Monitor başlatıldı.");
 
     // ------------------------------------------------------------------ //
     // Handshake tamamlanınca door response topic'ini subscribe et.
@@ -157,6 +176,7 @@ void app_main(void)
     uint32_t cycle = 0;
 
     while (1) {
+#if CONFIG_DEBUG_MODE
         if (cycle % 30 == 0) {
             EventBits_t bits = system_events_get();
             ESP_LOGI(TAG, "--- Durum Raporu (döngü: %lu) ---", (unsigned long)cycle);
@@ -164,12 +184,13 @@ void app_main(void)
             ESP_LOGI(TAG, "  MQTT     : %s", (bits & MQTT_CONNECTED_BIT) ? "BAĞLI"  : "KOPUK");
             ESP_LOGI(TAG, "  NTP      : %s", (bits & TIME_SYNCED_BIT)    ? "TAMAM"  : "BEKLIYOR");
             ESP_LOGI(TAG, "  Config   : %s", (bits & CONFIG_READY_BIT)   ? "HAZIR"  : "HANDSHAKE BEKLIYOR");
+            ESP_LOGI(TAG, "  OTA      : %s", (bits & OTA_READY_BIT)      ? "TAMAM"  : "—");
             ESP_LOGI(TAG, "  Sistem   : %s", (bits & SYSTEM_READY_BIT)   ? "HAZIR"  : "HAZIR DEĞİL");
             ESP_LOGI(TAG, "  door_id  : %s", door_id);
             ESP_LOGI(TAG, "  direction: %d", config_manager_get_direction());
-            ESP_LOGI(TAG, "  SM Durum : %s", door_id); // door_manager_get_state() string'i burada
             log_heap_info();
         }
+#endif /* CONFIG_DEBUG_MODE */
         cycle++;
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
