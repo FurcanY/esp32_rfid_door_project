@@ -11,6 +11,7 @@ idf_component_register(
         door_manager
         ui_manager
         system_monitor
+        ota_manager
         nvs_flash
         esp_timer
 )
