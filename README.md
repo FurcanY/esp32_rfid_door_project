@@ -201,7 +201,5 @@ veya
 
 ## Notlar
 
-- RC522 SPI sürücüsü bu projede sıfırdan yazılmıştır (harici bağımlılık yok).
-- SSD1306 için `nopnop2002/ssd1306` veya `u8g2` bileşeni gereklidir.
-- MQTT TLS için `esp_crt_bundle_attach` kullanılmıştır; manuel sertifika gerekmez.
-- `Kconfig.projbuild` ile tüm parametreler `menuconfig` üzerinden yönetilebilir.
+OTA eklendi. bundan dolayı partition table ekendi. OTA için flash içerisinde yer ayırıldı.
+idf.py menuconfig içerisinden partition table'ı custom partition table olarak seçtik. Bunun sayesinde custom table'ımız da derlemeye alınacaktır.
