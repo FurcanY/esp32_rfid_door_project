@@ -20,14 +20,13 @@
 // ---------------------------------------------------------------------------
 // Yapılandırma
 // ---------------------------------------------------------------------------
-#define UI_I2C_PORT I2C_NUM_0
-#define UI_I2C_SDA_PIN 21
-#define UI_I2C_SCL_PIN 22
-#define UI_I2C_FREQ_HZ 400000 ///< Fast mode
-#define UI_OLED_ADDR 0x3C     ///< SSD1306 varsayılan I2C adresi
-
-/** UI güncelleme aralığı (ms) — saat için */
-#define UI_UPDATE_INTERVAL_MS 500
+#if CONFIG_ENABLE_OLED
+#define UI_I2C_PORT     I2C_NUM_0
+#define UI_I2C_SDA_PIN  21
+#define UI_I2C_SCL_PIN  22
+#define UI_I2C_FREQ_HZ  400000  ///< Fast mode
+#define UI_OLED_ADDR    0x3C    ///< SSD1306 varsayılan I2C adresi
+#endif /* CONFIG_ENABLE_OLED */
 
 // ---------------------------------------------------------------------------
 // Fonksiyon Prototipleri

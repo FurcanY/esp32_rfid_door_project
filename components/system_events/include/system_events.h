@@ -27,6 +27,7 @@ extern EventGroupHandle_t system_event_group;
 #define RFID_CARD_READ_BIT      BIT6  ///< Kart okundu
 #define DOOR_OPEN_BIT           BIT7  ///< Kapı açık
 #define CONFIG_READY_BIT        BIT8  ///< Handshake tamamlandı, door_id bilindi
+#define OTA_READY_BIT           BIT9  ///< OTA kontrolü tamamlandı, sistem devam edebilir
 
 /**
  * SYSTEM_READY_BIT için gereken bitlerin maskesi.
