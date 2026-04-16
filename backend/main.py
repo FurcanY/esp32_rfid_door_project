@@ -66,6 +66,11 @@ DB_PASS = os.getenv("DB_PASSWORD", "pass")
 TOPIC_CONFIG_REQUEST  = "rfid/config/request"
 TOPIC_ACCESS_REQUEST  = "rfid/access/request"
 
+# Duplicate kontrolü: Son gönderilen erişim isteklerinin kaydı
+# Format: (door_id, card_id, timestamp_sec) -> timestamp_sec
+_last_requests_cache = {}  # Hızlı kontrol için
+DUPLICATE_WINDOW_SEC = 3   # 3 saniye içindeki duplicateleri filtrele
+
 # ---------------------------------------------------------------------------
 # Veritabanı: Bağlantı Havuzu
 # ---------------------------------------------------------------------------
@@ -173,7 +178,8 @@ def init_schema() -> None:
                 timestamp     BIGINT,
                 access_result VARCHAR NOT NULL,
                 direction     INTEGER DEFAULT 0,
-                created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(door_id, card_id, timestamp, direction)
             )
         """)
 
@@ -218,6 +224,44 @@ def init_schema() -> None:
 # ---------------------------------------------------------------------------
 # MQTT Handler'ları
 # ---------------------------------------------------------------------------
+def is_duplicate_request(door_id: str, card_id: str, timestamp_sec: int) -> bool:
+    """
+    Aynı kapıdan aynı karttan kısa süre içinde gelen istekleri duplicate olarak işaretler.
+    
+    Args:
+        door_id: Kapı ID'si
+        card_id: Kart ID'si
+        timestamp_sec: Kart okuması zamanı (saniye cinsinden, ESP32'den gelen)
+    
+    Returns:
+        True: Duplicate → işleme alınmamalı
+        False: Yeni istek → işleme alınabilir
+    """
+    global _last_requests_cache
+    now_sec = int(time.time())
+    
+    # Cache key: (door_id, card_id)
+    cache_key = (door_id, card_id)
+    
+    if cache_key in _last_requests_cache:
+        last_ts = _last_requests_cache[cache_key]
+        # Fark göz önüne alarak: ESP32 timestamp ile server zamanı senkron olmayabilir
+        # Abs() kullanarak her iki yönde de kontrol yapalım
+        time_diff = abs(now_sec - last_ts)
+        if time_diff < DUPLICATE_WINDOW_SEC:
+            log.debug("[DEDUP] Cache hit: door=%s, card=%s, diff=%d sn",
+                     door_id, card_id, time_diff)
+            return True
+    
+    _last_requests_cache[cache_key] = now_sec
+    
+    # Eski cache girdilerini temizle (bellek sızıntısını önle)
+    if len(_last_requests_cache) > 1000:
+        oldest_key = min(_last_requests_cache.keys(),
+                        key=lambda k: _last_requests_cache[k])
+        del _last_requests_cache[oldest_key]
+    
+    return False
 
 def handle_config_request(client: mqtt.Client, data: dict) -> None:
     """
@@ -276,14 +320,21 @@ def handle_access_request(client: mqtt.Client, data: dict) -> None:
     timestamp = data.get("timestamp", 0)
     direction = data.get("direction", 0)
 
+    
     if not card_id or not door_id:
         log.warning("[ACCESS] Eksik alan: card_id=%s, door_id=%s", card_id, door_id)
+        return
+
+    # DUPLICATE KONTROLÜ (in-memory cache — hızlı)
+    if is_duplicate_request(door_id, card_id, timestamp):
+        log.warning("[ACCESS] Duplicate istek filtrelendi: door=%s, card=%s, ts=%d",
+                   door_id, card_id, timestamp)
         return
 
     response_topic = f"rfid/{door_id}/access/response"
 
     try:
-        with get_db() as (_, cur):
+        with get_db() as (conn, cur):
             # GÜNCELLENEN SORGU: Hem kart aktifliğini hem de yetki aktifliğini kontrol et
             cur.execute("""
                 SELECT c.is_active, p.is_active
@@ -300,11 +351,20 @@ def handle_access_request(client: mqtt.Client, data: dict) -> None:
             is_granted = bool(row and row[0] == 1 and row[1] == 1)
             result_str = "GRANTED" if is_granted else "DENIED"
 
-            # Denetim kaydı
+            # Denetim kaydı (son 5 saniye içinde aynı log varsa skip et)
+            # Bu SQL-level check ile container restart'ta bile duplicate'ler önlenir
             cur.execute("""
                 INSERT INTO logs (door_id, card_id, timestamp, access_result, direction)
-                VALUES (%s, %s, %s, %s, %s)
-            """, (door_id, card_id, timestamp, result_str, direction))
+                SELECT %s, %s, %s, %s, %s
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM logs 
+                    WHERE door_id = %s 
+                    AND card_id = %s 
+                    AND ABS(timestamp - %s) <= 5  -- ±5 saniye içinde
+                    AND direction = %s
+                )
+            """, (door_id, card_id, timestamp, result_str, direction,
+                  door_id, card_id, timestamp, direction))
             
             # Loglama için ek detay
             if not is_granted and row:
