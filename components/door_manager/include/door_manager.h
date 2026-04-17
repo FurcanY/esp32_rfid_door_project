@@ -38,6 +38,22 @@
 #define DOOR_LED_RED_GPIO    25   ///< Kırmızı LED GPIO pini
 #define DOOR_LED_GREEN_GPIO  26   ///< Yeşil LED GPIO pini
 
+// Röle pini
+#define DOOR_RELAY_GPIO      27
+
+// Röle lojik seviyesi — modüle göre ayarla
+/*
+    1) Erişimi olan kart okutulunca GPIO üzerinden 1 verilir. 
+    Transistör üzerinden GND geçer ve Röle tetiklenir
+    2) Erişimi olmayan kart okutulunca GPIO üzerinden 0 verilir. 
+    Transistör üzerinden GND geçmez ve transistör kesim modunda olduğundan röle tetiklenmez.
+
+    Dikkat: Normal bağlantıda röle aktif yüksektir. Normal kullanımda ESP32 ile voltaj aralığı sorunundan çalıştıramadım.
+
+*/
+#define DOOR_RELAY_ACTIVE_LEVEL   1   // Aktif-düşük için 0, aktif-yüksek için 1
+#define DOOR_RELAY_IDLE_LEVEL     0
+
 // ---------------------------------------------------------------------------
 // Yapılandırma
 // ---------------------------------------------------------------------------

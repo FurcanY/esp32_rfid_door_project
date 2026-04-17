@@ -28,19 +28,31 @@ static volatile door_state_t s_current_state = DOOR_STATE_IDLE;
 // LED Kontrol
 // ---------------------------------------------------------------------------
 
-static void led_init(void)
+static void door_hardware_init(void)
 {
-    gpio_config_t io_conf = {
-        .pin_bit_mask = (1ULL << DOOR_LED_RED_GPIO) | (1ULL << DOOR_LED_GREEN_GPIO),
-        .mode         = GPIO_MODE_OUTPUT,
+// --- Röle ve LED GPIO Yapılandırması ---
+
+    // 1. Standart LED Yapılandırması (Push-Pull)
+    gpio_config_t led_conf = {
+        .pin_bit_mask = (1ULL << DOOR_LED_RED_GPIO) |
+                        (1ULL << DOOR_LED_GREEN_GPIO)|
+                        (1ULL << DOOR_RELAY_GPIO),
+        .mode         = GPIO_MODE_OUTPUT,            // LED'ler için normal çıkış
         .pull_up_en   = GPIO_PULLUP_DISABLE,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type    = GPIO_INTR_DISABLE,
     };
-    gpio_config(&io_conf);
+    gpio_config(&led_conf);
 
-    gpio_set_level(DOOR_LED_RED_GPIO,   1);
+    // --- Başlangıç Seviyeleri ---
+
+    // LED'ler normal çalışır: 1 = yanar, 0 = söner (Common Cathode ise)
+    gpio_set_level(DOOR_LED_RED_GPIO,   1); 
     gpio_set_level(DOOR_LED_GREEN_GPIO, 0);
+
+
+    // röle açmak için 1, kapatmak için 0 ( 2n2222 transistör ile )
+    gpio_set_level(DOOR_RELAY_GPIO, 0);
 }
 
 static inline void led_set(bool red, bool green)
@@ -94,7 +106,7 @@ static void door_task(void *pvParameters)
     QueueHandle_t card_queue = (QueueHandle_t)pvParameters;
 
     ESP_LOGI(TAG, "Door Manager Task başlatıldı.");
-    led_init();
+    door_hardware_init();
 
     rfid_card_event_t current_card      = {0};
     uint8_t           retry_count       = 0;
@@ -112,7 +124,7 @@ static void door_task(void *pvParameters)
                 ui_manager_set_state(DOOR_STATE_IDLE);
                 transition_to(DOOR_STATE_IDLE);
             }
-            led_set(true, false);           // Kırmızı = sistem hazır değil
+            led_blink_once(true, false, 100); // Hazır değilken kırmızı yanıp söner
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
@@ -134,7 +146,7 @@ static void door_task(void *pvParameters)
         case DOOR_STATE_CARD_READ:
             ESP_LOGI(TAG, "Kart işleniyor: %s", current_card.uid_str);
             ui_manager_set_card_id(current_card.uid_str);
-            led_set(true, true);    // İkisi = işleniyor
+            led_set(true, false);    
             ui_manager_set_state(DOOR_STATE_CARD_READ);
             transition_to(DOOR_STATE_MQTT_PUBLISH);
             break;
@@ -162,7 +174,7 @@ static void door_task(void *pvParameters)
         // ============================================================ //
         case DOOR_STATE_WAIT_RESPONSE:
             {
-                // YENİ EKLENTİ: Hızlı Hata (Fast Fail)
+                
                 // Yanıt beklerken ağ koparsa körü körüne timeout bekleme, anında iptal et!
                 if (!(system_events_get() & MQTT_CONNECTED_BIT)) {
                     ESP_LOGE(TAG, "Bekleme sırasında MQTT bağlantısı koptu! İşlem iptal ediliyor.");
@@ -171,8 +183,8 @@ static void door_task(void *pvParameters)
                     break;
                 }
 
-                // Bekleme göstergesi: ikisi birlikte yanıp söner
-                led_blink_once(true, true, 100);
+                
+                led_set(true, false);    
 
                 mqtt_access_response_t resp;
                 if (mqtt_manager_get_response(&resp)) {
@@ -218,6 +230,7 @@ static void door_task(void *pvParameters)
         case DOOR_STATE_ACCESS_GRANTED:
             ESP_LOGI(TAG, "ERİŞİM ONAYLANDI: %s", current_card.uid_str);
             led_set(false, true);    // Yeşil
+            gpio_set_level(DOOR_RELAY_GPIO, DOOR_RELAY_ACTIVE_LEVEL); // röle aktif (kilit açılır)
             system_events_set(DOOR_OPEN_BIT);
             state_enter_ms = esp_timer_get_time() / 1000LL;
             ui_manager_set_state(DOOR_STATE_DOOR_OPEN);
@@ -230,6 +243,7 @@ static void door_task(void *pvParameters)
                 int64_t elapsed = (esp_timer_get_time() / 1000LL) - state_enter_ms;
                 if (elapsed >= DOOR_OPEN_DURATION_MS) {
                     ESP_LOGI(TAG, "Kapı süresi doldu. Kilit kapanıyor.");
+                    gpio_set_level(DOOR_RELAY_GPIO, DOOR_RELAY_IDLE_LEVEL); // röle pasif (kilit kapanır)
                     system_events_clear(DOOR_OPEN_BIT);
                     vTaskDelay(pdMS_TO_TICKS(100));
                     xQueueReset(card_queue);    // Kapı açıkken okunan kartları temizle
@@ -244,6 +258,7 @@ static void door_task(void *pvParameters)
         case DOOR_STATE_ACCESS_DENIED:
             ESP_LOGW(TAG, "ERİŞİM REDDEDİLDİ: %s", current_card.uid_str);
             led_set(true, false);    // Kırmızı
+            gpio_set_level(DOOR_RELAY_GPIO, DOOR_RELAY_IDLE_LEVEL); // röle pasif (kilit kapanır)
             vTaskDelay(pdMS_TO_TICKS(1000));
             vTaskDelay(pdMS_TO_TICKS(100));
             xQueueReset(card_queue);
