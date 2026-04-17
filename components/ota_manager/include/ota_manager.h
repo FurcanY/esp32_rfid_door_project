@@ -42,7 +42,7 @@
 #define BINARY_FILENAME "firmware.bin"
 
 /** Mevcut firmware versiyonu — GitHub tag ile karşılaştırılır */
-#define SOFTWARE_VERSION "v1.0.3"
+#define SOFTWARE_VERSION "v1.0.4"
 
 // ---------------------------------------------------------------------------
 // Değişkenler (dışarıdan salt-okunur)
